@@ -73,6 +73,8 @@ The weld runs last. Wherever a corner of one face lies on another face's outline
 
 After culling and welding, the faces of the static brushes form the closed boundary of their union: every edge is shared by two triangles, and no triangle is flipped (a sliver thinner than the weld tolerance is left unwelded instead).
 
+A shared corner must also reach the GPU as the same numbers. Godot transforms a vertex by `view * model`, so the same point in two meshes with different origins rounds to slightly different screen positions, and the background shows through the seam in specks (more with MSAA). Static entities are therefore built at the map's origin, as worldspawn is (with every pass off, origins stay as stock func_godot sets them). Other brush entities keep their origin, which a door pivots on.
+
 ## Sealing maps with skip
 
 Exterior culling works best when the level is sealed. The outside void needs to be separate from the playable space.
@@ -129,7 +131,7 @@ godot --headless --path external/func_godot_test_project --script res://dev/veri
 Other test scripts:
 
 * `verify_skeleton.gd` checks that every pass off matches plain `func_godot`.
-* `verify_weld.gd` checks that culled and welded maps have no T-junctions and no open edges, and that the check finds T-junctions when the weld is off.
+* `verify_weld.gd` checks that culled and welded maps have no T-junctions and no open edges, that the check finds T-junctions when the weld is off, and that static meshes sit at the map's origin while a moving entity keeps its own.
 * `verify_cull.gd` checks basic hidden face culling.
 * `verify_wedge.gd`, `verify_wedge_split.gd`, and `verify_window.gd` check split face cases.
 * `verify_bsp.gd` builds the exterior BSP and checks solid and empty cells against a brute force point-in-brush test.

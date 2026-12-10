@@ -35,7 +35,7 @@ On the `KajmakMap` node, under the `kajmak` category:
   After culling, adds each face corner that lies on a neighbouring face's edge to that face, so neighbours share their corners and no hairline cracks open between them. On by default.
 
 * **static_classes**
-  Classnames of the brush entities that never move (worldspawn, func_detail, func_group by default). Their brushes hide each other's faces; any other brush entity, such as a door, only hides its own.
+  Classnames of the brush entities that never move (worldspawn, func_detail, func_group by default). Their brushes hide each other's faces; any other brush entity, such as a door, only hides its own. They are built at the map's origin, as worldspawn is, so shared corners land on the same pixel and seams show no cracks; other brush entities keep their origin as a pivot. A see-through class that never moves belongs here too.
 
 * **see_through_classes**
   Classnames of see-through brush entities, such as alpha cutouts (a railing panel, foliage). Their brushes hide no face, so the floor under a railing stays whole; solid brushes still hide their faces. None by default.

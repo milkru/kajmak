@@ -6,6 +6,8 @@ extends SceneTree
 ## triangle of a face faces the way the face does (none flipped). Built without the
 ## weld, the splits leave T-junctions (proving the check sees them). Sealed maps are
 ## also checked with exterior culling on (the inner shell alone must be closed).
+## Static meshes sit at the map's origin (shared corners reach the GPU through the same
+## matrix, or the seam cracks on screen); a moving entity keeps its own (mover.map).
 ##
 ## Run:
 ##   godot --headless --path external/func_godot_test_project \
@@ -28,15 +30,18 @@ const ON_EDGE := 1.0 / 4096.0
 func _init() -> void:
 	var all_ok := true
 	var unwelded_t := 0
+	var moved_entities := 0
 	print("\n==== KAJMAK WELD ====")
 	for map_file in MAPS:
 		var welded := _seams(map_file, true)
 		unwelded_t += _seams(map_file, false)["t_junctions"]
-		var ok: bool = welded["t_junctions"] == 0 and welded["open_edges"] == 0 and welded["flipped"] == 0
+		moved_entities += welded["moving_offset"]
+		var ok: bool = (welded["t_junctions"] == 0 and welded["open_edges"] == 0
+				and welded["flipped"] == 0 and welded["static_offset"] == 0)
 		all_ok = all_ok and ok
-		print("%s  T-junctions %d, open edges %d, flipped %d -> %s" % [
+		print("%s  T-junctions %d, open edges %d, flipped %d, static meshes off the origin %d -> %s" % [
 			map_file.get_file(), welded["t_junctions"], welded["open_edges"], welded["flipped"],
-			"PASS" if ok else "FAIL"])
+			welded["static_offset"], "PASS" if ok else "FAIL"])
 	for map_file in SEALED:
 		var shell := _seams(map_file, true, true)
 		var ok: bool = shell["t_junctions"] == 0 and shell["open_edges"] == 0 and shell["flipped"] == 0
@@ -47,6 +52,9 @@ func _init() -> void:
 	var seen: bool = unwelded_t > 0
 	all_ok = all_ok and seen
 	print("without the weld: %d T-junction(s) -> %s" % [unwelded_t, "PASS" if seen else "FAIL (check blind?)"])
+	var pivots: bool = moved_entities > 0
+	all_ok = all_ok and pivots
+	print("moving entities keeping their origin: %d -> %s" % [moved_entities, "PASS" if pivots else "FAIL"])
 	print("RESULT: %s" % ("PASS" if all_ok else "FAIL"))
 	print("=====================\n")
 	quit(0 if all_ok else 1)
@@ -62,10 +70,22 @@ func _seams(map_file: String, weld: bool, exterior := false) -> Dictionary:
 	var ids: Dictionary = {}
 	var edges: Dictionary = {}
 	var flipped := 0
+	var static_offset := 0
+	var moving_offset := 0
 	for node in _walk(map):
 		if not (node is MeshInstance3D and node.mesh != null):
 			continue
 		var xf := _to_map(node, map)
+		# func_godot names an entity's node entity_<index>_<classname>, unless it has a
+		# name key: then the class is unknown, and the check fails rather than guess.
+		var parts := String(node.get_parent().name).split("_", true, 2)
+		var classname := parts[2] if parts.size() == 3 and parts[1].is_valid_int() else ""
+		if classname.is_empty():
+			static_offset += 1
+		elif classname in map.static_classes:
+			static_offset += int(xf != Transform3D.IDENTITY)
+		elif xf != Transform3D.IDENTITY:
+			moving_offset += 1
 		var mesh: Mesh = node.mesh
 		for s in mesh.get_surface_count():
 			var arrays := mesh.surface_get_arrays(s)
@@ -98,7 +118,8 @@ func _seams(map_file: String, weld: bool, exterior := false) -> Dictionary:
 		if edges[e] == 1 and _corner_on(e, points):
 			t_junctions += 1
 	map.queue_free()
-	return {"t_junctions": t_junctions, "open_edges": open_edges, "flipped": flipped}
+	return {"t_junctions": t_junctions, "open_edges": open_edges, "flipped": flipped,
+			"static_offset": static_offset, "moving_offset": moving_offset}
 
 # A node's transform relative to the map (the map is not in the tree when built here).
 func _to_map(node: Node, map: Node) -> Transform3D:

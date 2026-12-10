@@ -9,7 +9,9 @@ class_name KajmakGeometryGenerator extends FuncGodotGeometryGenerator
 ## partly inside another brush, are split and the visible remainder re-triangulated.
 ##
 ## A last pass welds T-junctions (a corner of one face on another face's edge), so
-## neighbouring faces share their corners and leave no hairline cracks.
+## neighbouring faces share their corners and leave no hairline cracks. Static entities
+## are built at the map's origin, so the GPU puts shared corners on the same pixel (see
+## [method determine_entity_origins]).
 ##
 ## See-through brushes (see_through_classes) hide no face.
 
@@ -93,6 +95,20 @@ func generate_pre_cull(entities: Array[_EntityData]) -> Error:
 	task_id = WorkerThreadPool.add_group_task(wind_entity_faces, entity_count, -1, false, "Wind Brush Faces")
 	WorkerThreadPool.wait_for_group_task_completion(task_id)
 	return OK
+
+## Static brush entities never move, so they are built at the map's origin, as worldspawn
+## is (an origin brush or key of theirs is ignored: nothing pivots on it). A corner they
+## share with worldspawn then reaches the GPU as the same numbers through the same matrix.
+## With an origin of their own, the two meshes round that corner differently on screen,
+## and a hairline crack opens on the seam that shows the background. Other brush entities
+## keep their origin: a door pivots on it. With every pass off, origins stay stock.
+func determine_entity_origins(entity_index: int) -> void:
+	super(entity_index)
+	if not (enable_cull or cull_exterior or weld_t_junctions):
+		return
+	var entity: _EntityData = entity_data[entity_index]
+	if String(entity.properties.get("classname", "")) in static_classes:
+		entity.origin = Vector3.ZERO
 
 ## Phase 2 (any thread): hidden-face and exterior culling. Pure face math, no
 ## resources or scene access, so the editor runs it off the main thread.
