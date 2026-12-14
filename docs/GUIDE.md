@@ -69,7 +69,7 @@ The hidden face pass runs first. Exterior culling then trims whatever is left. B
 
 Culling cuts faces, so a corner of one face often ends in the middle of a neighbour's edge (a T-junction). The two faces then don't share that point, and a hairline crack can open between them. Culled brushes are hollow, so light shines through such a crack from whatever lies behind it.
 
-The weld runs last. Wherever a corner of one face lies on another face's outline, that face gets the corner too, as qbsp's tjunc pass does. Corners that differ only by float noise are merged first. A triangle that gains corners on one side is fanned from the opposite corner, otherwise from a new point at its centre.
+The weld runs last. Wherever a corner of one face lies on another face's outline, that face gets the corner too, as qbsp's tjunc pass does. See-through brushes stay out of it: no crack shows behind them, and their corners would split the solid faces they touch (a window pane split the wall round it). Corners that differ only by float noise are merged first. A triangle that gains corners on one side is fanned from the opposite corner, otherwise from a new point at its centre.
 
 After culling and welding, the faces of the static brushes form the closed boundary of their union: every edge is shared by two triangles, and no triangle is flipped (a sliver thinner than the weld tolerance is left unwelded instead).
 

@@ -38,7 +38,7 @@ On the `KajmakMap` node, under the `kajmak` category:
   Classnames of the brush entities that never move (worldspawn, func_detail, func_group by default). Their brushes hide each other's faces; any other brush entity, such as a door, only hides its own. They are built at the map's origin, as worldspawn is, so shared corners land on the same pixel and seams show no cracks; other brush entities keep their origin as a pivot. A see-through class that never moves belongs here too.
 
 * **see_through_classes**
-  Classnames of see-through brush entities, such as alpha cutouts (a railing panel, foliage). Their brushes hide no face, so the floor under a railing stays whole; solid brushes still hide their faces. None by default.
+  Classnames of see-through brush entities, such as alpha cutouts (a railing panel, foliage). Their brushes hide no face, so the floor under a railing stays whole; solid brushes still hide their faces. They also stay out of the T-junction weld, so their corners don't split the solid faces they touch. None by default.
 
 * **debug_log_pairs**
   Prints removed and split faces to the Output panel. Off by default.

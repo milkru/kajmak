@@ -13,7 +13,7 @@ class_name KajmakGeometryGenerator extends FuncGodotGeometryGenerator
 ## are built at the map's origin, so the GPU puts shared corners on the same pixel (see
 ## [method determine_entity_origins]).
 ##
-## See-through brushes (see_through_classes) hide no face.
+## See-through brushes (see_through_classes) hide no face and take no part in the weld.
 
 ## When false (with [member cull_exterior] and [member weld_t_junctions] off), builds
 ## identically to stock func_godot (regression escape hatch).
@@ -632,7 +632,9 @@ func weld_t_junction_faces() -> void:
 	var faces: Array = []
 	var brushes: Array = []         # the brush of each face
 	for entity in entity_data:
-		if not _entity_renders(entity):
+		# see-through brushes stay out: no crack shows behind them, and their corners would
+		# split the solid faces they touch
+		if not _entity_renders(entity) or not _entity_hides(entity):
 			continue
 		for brush in entity.brushes:
 			for face in brush.faces:
