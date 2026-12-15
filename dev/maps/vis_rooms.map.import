@@ -1,0 +1,14 @@
+[remap]
+
+importer="func_godot.map"
+type="Resource"
+uid="uid://c5kd8oly5slks"
+path="res://.godot/imported/vis_rooms.map-3ac13eed9bd44b35b2cb0209dba43cdd.tres"
+
+[deps]
+
+source_file="res://dev/maps/vis_rooms.map"
+dest_files=["res://.godot/imported/vis_rooms.map-3ac13eed9bd44b35b2cb0209dba43cdd.tres"]
+
+[params]
+

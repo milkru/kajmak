@@ -75,6 +75,22 @@ After culling and welding, the faces of the static brushes form the closed bound
 
 A shared corner must also reach the GPU as the same numbers. Godot transforms a vertex by `view * model`, so the same point in two meshes with different origins rounds to slightly different screen positions, and the background shows through the seam in specks (more with MSAA). Static entities are therefore built at the map's origin, as worldspawn is (with every pass off, origins stay as stock func_godot sets them). Other brush entities keep their origin, which a door pivots on.
 
+## Vis culling
+
+Culling at build time removes faces nobody can see from anywhere. `cull_with_vis` adds what Quake does each frame: it hides what can't be seen from where the camera is now.
+
+During the build, `kajmak` copies the map to `.godot/kajmak/` and runs ericw-tools on it: `qbsp -bsp2 -notex -leaktest`, then `vis`. qbsp cuts the open space into convex leaves along brush planes, and vis works out each leaf's PVS, the leaves that can be seen from anywhere inside it. `kajmak` reads the BSP tree and every leaf's PVS from the BSP file. A leak fails the compile, and the map is then built without vis culling, with a warning.
+
+Quake's leaves are too small to give each one a mesh, so the static meshes (`static_classes`, unless smooth shaded) are split into cells instead: cubes of `vis_cell_size` map units. A triangle goes to the cell of its centre. Each triangle is moved a fraction of a unit out along its normal and pushed down the BSP tree, which gives the leaves it borders. A cell can be seen from a leaf when that leaf's PVS holds a leaf any of its triangles borders. A triangle that borders no leaf faces solid space or the void, so it can't be seen from inside the map. Each cell's meshes get their own UV2 unwrap for lightmaps.
+
+The scene gets a `KajmakVis` node with the BSP tree, the cells each leaf can see and the cell meshes. While the game runs it finds the camera's leaf each frame (a short walk down the tree), and when the leaf changes it shows only the cells that leaf can see. Hidden meshes cost nothing: no culling test, no draw call, no shadow pass. Outside the map (in a solid or sky leaf) every cell shows. In the editor nothing is hidden.
+
+The PVS works by leaf, so it is conservative: a leaf that reaches into the next room lets that part of the room show. Doors and other moving brush entities don't block vis, and they and point entities are never hidden.
+
+A hidden cell casts no real-time shadow either. Baked light is unaffected, but a real-time light can reach a moving object through a wall whose cell is hidden.
+
+qbsp reads the map with Quake's conventions, not the map settings': `skip`, `clip` and `origin` by those names, `sky` textures as sky, and brushes of worldspawn or func_detail as solid, even with a see-through texture (put cutouts in a brush entity that is not in `static_classes`, or that qbsp does not know). A face qbsp sees differently can hide when it shouldn't.
+
 ## Sealing maps with skip
 
 Exterior culling works best when the level is sealed. The outside void needs to be separate from the playable space.
@@ -137,6 +153,7 @@ Other test scripts:
 * `verify_bsp.gd` builds the exterior BSP and checks solid and empty cells against a brute force point-in-brush test.
 * `verify_exterior.gd` checks a sealed room and a leaky room.
 * `verify_flood.gd` checks that the BSP portal flood matches a brute force voxel flood in both directions.
+* `verify_vis.gd` checks vis culling on two rooms joined by an L-shaped corridor: the split keeps every triangle, each room hides the other's far side, and outside the map everything shows. It passes without running when ericw-tools isn't found.
 
 Each test builds a tiny map and checks the result. If you change the culling code, the tests should show quickly if something broke.
 

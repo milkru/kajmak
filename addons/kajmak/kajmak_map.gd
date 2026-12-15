@@ -38,6 +38,12 @@ func make_build_state() -> BuildState:
 ## brushes hide no face, so the floor under a railing stays whole. Solid brushes still hide
 ## their faces. None by default.
 @export var see_through_classes: PackedStringArray = []
+## While the game runs, hide the parts of the map the camera can't see (Quake's PVS): static
+## meshes are split into cells, shown or hidden by a [KajmakVis] node. Needs a sealed map and
+## ericw-tools (qbsp and vis): set their folder in Project Settings > kajmak/ericw_tools_path.
+@export var cull_with_vis: bool = false
+## The edge of a vis cell in map units: each cell's meshes are shown or hidden together.
+@export var vis_cell_size: float = 512.0
 ## Print each cull/split decision during the build.
 @export var debug_log_pairs: bool = false
 
@@ -45,6 +51,12 @@ func make_build_state() -> BuildState:
 var bsp_debug: bool = false
 ## Dev-only: the BSP from the last [code]bsp_debug[/code] build.
 var bsp_last: Variant = null
+
+# Without ericw-tools, cull_with_vis is greyed out (its tooltip says what it needs); when it is
+# already on, it stays editable, so it can be turned off.
+func _validate_property(property: Dictionary) -> void:
+	if property.name == "cull_with_vis" and not cull_with_vis and KajmakVisBuilder.tools_dir().is_empty():
+		property.usage |= PROPERTY_USAGE_READ_ONLY
 
 ## Entry point (and func_godot tool button target). In the editor with the plugin
 ## loaded, hand off to the threaded build UI; otherwise build synchronously.
@@ -104,6 +116,8 @@ func setup_generate(state: BuildState) -> Dictionary:
 	generator.debug_log_pairs = debug_log_pairs
 	generator.bsp_debug = bsp_debug
 	generator.cancel_state = state
+	if cull_with_vis:
+		generator.vis = KajmakVisBuilder.new(_map_file_internal, vis_cell_size, map_settings.inverse_scale_factor)
 	generator.declare_step.connect(func(s: String) -> void: state.step = s)
 	if profile:
 		print("\nGEOMETRY GENERATOR (KAJMAK)")
@@ -133,6 +147,8 @@ func finish_staged(ctx: Dictionary) -> void:
 		print("\nENTITY ASSEMBLER")
 		assembler.declare_step.connect(FuncGodotUtil.print_profile_info.bind(assembler._SIGNATURE))
 	assembler.build(self, ctx["entities"], ctx["groups"])
+	if generator.vis != null:
+		generator.vis.attach(self, ctx["entities"])
 
 	if build_flags & BuildFlags.SHOW_PROFILE_INFO:
 		FuncGodotUtil.print_profile_info("Build complete", _KAJMAK_SIGNATURE)

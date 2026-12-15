@@ -40,6 +40,8 @@ var bsp_debug: bool = false
 var bsp_last: Variant = null
 ## Optional [KajmakMap.BuildState]; set its cancelled flag to abort the build early.
 var cancel_state: Variant = null
+## Set to split static meshes into vis cells ([KajmakVis]); null = off.
+var vis: KajmakVisBuilder = null
 const _KajmakBSPScript = preload("res://addons/kajmak/kajmak_bsp.gd")
 
 func _cancelled() -> bool:
@@ -138,6 +140,13 @@ func cull_step() -> Error:
 			declare_step.emit("Welding T-junctions")
 			weld_t_junction_faces()
 
+	if vis != null and not _cancelled():
+		declare_step.emit("Compiling visibility")
+		if not vis.compile(_cancelled):
+			if not _cancelled():
+				push_warning("kajmak: %s; the map is built without vis culling" % vis.error)
+			vis = null
+
 	if _cancelled():
 		return FAILED
 	return OK
@@ -149,6 +158,15 @@ func generate_post_cull(build_flags: int) -> Error:
 	var task_id := WorkerThreadPool.add_group_task(generate_entity_surfaces, entity_count, -1, false, "Generate Surfaces")
 	WorkerThreadPool.wait_for_group_task_completion(task_id)
 
+	if vis != null:
+		declare_step.emit("Splitting into vis cells")
+		for entity_index in entity_count:
+			var entity: _EntityData = entity_data[entity_index]
+			if entity.mesh and String(entity.properties.get("classname", "")) in static_classes \
+					and not entity.is_smooth_shaded(map_settings.entity_smoothing_property):
+				vis.split(entity_index, entity.mesh, FuncGodotUtil.id_to_opengl(entity.origin))
+		vis.finish()
+
 	if build_flags & FuncGodotMap.BuildFlags.UNWRAP_UV2:
 		declare_step.emit("Unwrapping UV2s")
 		var texel_size: float = map_settings.uv_unwrap_texel_size * map_settings.scale_factor
@@ -157,6 +175,14 @@ func generate_post_cull(build_flags: int) -> Error:
 
 	declare_step.emit("Geometry generation complete")
 	return OK
+
+## A split entity's cell meshes are unwrapped instead of its whole mesh, which the scene drops.
+func unwrap_uv2s(entity_index: int, texel_size: float) -> void:
+	if vis == null or not vis.split_meshes.has(entity_index):
+		super(entity_index, texel_size)
+	elif entity_data[entity_index].is_gi_enabled():
+		for part in vis.split_meshes[entity_index]:
+			part["mesh"].lightmap_unwrap(Transform3D.IDENTITY, texel_size)
 
 #region HIDDEN-FACE CULLING
 

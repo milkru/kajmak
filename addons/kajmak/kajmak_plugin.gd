@@ -42,6 +42,7 @@ func _enter_tree() -> void:
 		_warn("Kajmak requires the func_godot plugin, which is installed but not enabled.\n\nEnable func_godot in Project Settings > Plugins, then re-enable Kajmak.")
 		return
 
+	_add_tools_setting()
 	_map_script = load(_MAP_SCRIPT)
 	add_custom_type("KajmakMap", "Node3D", _map_script, load(_ICON))
 	_build_toolbar()
@@ -59,6 +60,15 @@ func _exit_tree() -> void:
 		_toolbar = null
 	if _map_script != null:
 		remove_custom_type("KajmakMap")
+
+# The folder of ericw-tools' qbsp and vis, for KajmakMap.cull_with_vis.
+func _add_tools_setting() -> void:
+	const SETTING := KajmakVisBuilder.SETTING_PATH
+	if not ProjectSettings.has_setting(SETTING):
+		ProjectSettings.set_setting(SETTING, "")
+	ProjectSettings.set_initial_value(SETTING, "")
+	ProjectSettings.add_property_info({"name": SETTING, "type": TYPE_STRING, "hint": PROPERTY_HINT_GLOBAL_DIR})
+	ProjectSettings.set_as_basic(SETTING, true)
 
 func _warn(msg: String) -> void:
 	push_error("[Kajmak] " + msg)

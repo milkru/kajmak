@@ -40,6 +40,12 @@ On the `KajmakMap` node, under the `kajmak` category:
 * **see_through_classes**
   Classnames of see-through brush entities, such as alpha cutouts (a railing panel, foliage). Their brushes hide no face, so the floor under a railing stays whole; solid brushes still hide their faces. They also stay out of the T-junction weld, so their corners don't split the solid faces they touch. None by default.
 
+* **cull_with_vis**
+  While the game runs, hides the parts of the map the camera can't see, as Quake does with its BSP and PVS. `kajmak` runs [ericw-tools](https://github.com/ericwa/ericw-tools)' `qbsp` and `vis` on the map during the build, splits the static meshes into cells and adds a `KajmakVis` node that shows only the cells seen from the camera's spot. Needs a sealed map with a point entity inside (such as a player start), and ericw-tools: set the folder with `qbsp` and `vis` in **Project Settings > `kajmak/ericw_tools_path`** (or the `KAJMAK_ERICW` environment variable). Without it the option is greyed out. Tested with ericw-tools 2.0.0-alpha11. Only the build needs ericw-tools, not the game. Off by default.
+
+* **vis_cell_size**
+  The edge of a vis cell in map units: the meshes of one cell are shown or hidden together. 512 by default.
+
 * **debug_log_pairs**
   Prints removed and split faces to the Output panel. Off by default.
 
