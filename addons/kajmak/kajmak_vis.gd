@@ -6,18 +6,23 @@ class_name KajmakVis extends Node
 ## when that leaf changes it shows only the cells its PVS (potentially visible set, from
 ## ericw-tools' vis) can see. Outside the map, with no camera, or when [member enabled] is off,
 ## every cell shows. It does nothing in the editor. [member debug_view] shows what it hides.
+## Decals of entities in the group [constant DECAL_GROUP] are hidden the same way.
+
+## The node group of entities that never move and whose [Decal]s vis may hide (set it as the
+## entity class's node group in the FGD).
+const DECAL_GROUP := "kajmak_vis_decals"
 
 ## Set false to show every cell (to compare).
 @export var enabled: bool = true:
 	set(value):
 		enabled = value
-		_leaf = -2  # recompute on the next frame
+		_refresh()
 ## Draw every cell see-through instead of hiding any: the cells the camera's leaf sees each in a
 ## colour of its own, the cells it hides in red.
 @export var debug_view: bool = false:
 	set(value):
 		debug_view = value
-		_leaf = -2
+		_refresh()
 ## Map units per Godot unit (the map settings' inverse scale factor).
 @export var inverse_scale: float = 32.0
 ## The hull 0 BSP tree, in map units: per node its plane (normal x, y, z, distance).
@@ -32,10 +37,19 @@ class_name KajmakVis extends Node
 ## The meshes, relative to this node, and the cell of each.
 @export var meshes: Array[NodePath] = []
 @export var mesh_cells: PackedInt32Array = PackedInt32Array()
-## How many cells there are.
+## How many cells there are, the decals' included.
 @export var cell_count: int = 0
+## The decals hidden by vis, relative to this node, and the cell of each: decals that border the
+## same leaves share a cell of their own, with no mesh in it.
+@export var decals: Array[NodePath] = []
+@export var decal_cells: PackedInt32Array = PackedInt32Array()
+## The most decals that show from any one leaf, whichever way the camera looks (decals vis doesn't
+## hide count everywhere), and the middle of that leaf in map units.
+@export var most_decals: int = 0
+@export var most_decals_at: Vector3 = Vector3.ZERO
 
 var _nodes: Array[GeometryInstance3D] = []
+var _decal_nodes: Array[Decal] = []
 var _overrides: Array[Material] = []  # each mesh's own material_override, back when debug_view ends
 var _debug_shown := false  # the debug materials are on the meshes
 var _leaf: int = -2  # the leaf shown now; -2 = none yet
@@ -52,6 +66,17 @@ func _ready() -> void:
 		var node := get_node_or_null(path) as GeometryInstance3D
 		_nodes.append(node)
 		_overrides.append(node.material_override if node else null)
+	for path in decals:
+		var decal := get_node_or_null(path) as Decal
+		_decal_nodes.append(decal)
+		if decal != null:  # then Godot shows the renderer's instance again
+			decal.visibility_changed.connect(_refresh)
+			decal.tree_entered.connect(_refresh)
+
+
+# Show the leaf's cells again on the next frame.
+func _refresh() -> void:
+	_leaf = -2
 
 
 func _process(_delta: float) -> void:
@@ -114,6 +139,12 @@ func _show(leaf: int) -> void:
 				_hidden_material = _see_through(Color(1.0, 0.1, 0.1, 0.12))
 			node.material_override = _hidden_material
 	_debug_shown = debug_view
+	for d in _decal_nodes.size():
+		var decal := _decal_nodes[d]
+		if is_instance_valid(decal):
+			# On the renderer's instance: the node's own visible stays the game's.
+			RenderingServer.instance_set_visible(decal.get_instance(),
+				(debug_view or seen[decal_cells[d]] == 1) and decal.is_visible_in_tree())
 
 
 func _cell_material(cell: int) -> StandardMaterial3D:

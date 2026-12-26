@@ -85,7 +85,9 @@ Quake's leaves are too small to give each one a mesh, so the static meshes (`sta
 
 The scene gets a `KajmakVis` node with the BSP tree, the cells each leaf can see and the cell meshes. While the game runs it finds the camera's leaf each frame (a short walk down the tree), and when the leaf changes it shows only the cells that leaf can see. Hidden meshes cost nothing: no culling test, no draw call, no shadow pass. Outside the map (in a solid or sky leaf) every cell shows. In the editor nothing is hidden.
 
-The PVS works by leaf, so it is conservative: a leaf that reaches into the next room lets that part of the room show. Doors and other moving brush entities don't block vis, and they and point entities are never hidden.
+The PVS works by leaf, so it is conservative: a leaf that reaches into the next room lets that part of the room show. Doors and other moving brush entities don't block vis, and they and point entities are never hidden (only their decals can be, below).
+
+Godot culls a `Decal` only by the camera's frustum, and draws 512 of them in a view (`rendering/limits/cluster_builder/max_clustered_elements`; the Mobile renderer always 256): the ones behind walls count, and past the limit some are dropped, not the farthest first. `kajmak` hides the decals of an entity whose node is in the group `kajmak_vis_decals` (set it in the entity class's `node_groups`, for entities that never move): a decal shows when the camera's leaf sees any leaf its box reaches. Other decals always show. The build finds the leaf that sees the most decals (`KajmakVis.most_decals`, `most_decals_at`) and warns when that is over the limit. It counts every direction from anywhere in the leaf, so it can warn a little early, never late.
 
 A hidden cell casts no real-time shadow either. Baked light is unaffected, but a real-time light can reach a moving object through a wall whose cell is hidden.
 
@@ -153,7 +155,7 @@ Other test scripts:
 * `verify_bsp.gd` builds the exterior BSP and checks solid and empty cells against a brute force point-in-brush test.
 * `verify_exterior.gd` checks a sealed room and a leaky room.
 * `verify_flood.gd` checks that the BSP portal flood matches a brute force voxel flood in both directions.
-* `verify_vis.gd` checks vis culling on two rooms joined by an L-shaped corridor: the split keeps every triangle, each room hides the other's far side, and outside the map everything shows. It passes without running when ericw-tools isn't found.
+* `verify_vis.gd` checks vis culling on two rooms joined by an L-shaped corridor: the split keeps every triangle, each room hides the other's far side and its decals, and outside the map everything shows. It passes without running when ericw-tools isn't found.
 
 Each test builds a tiny map and checks the result. If you change the culling code, the tests should show quickly if something broke.
 

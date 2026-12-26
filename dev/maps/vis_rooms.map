@@ -1083,3 +1083,19 @@
 "classname" "info_player_start"
 "origin" "128 128 32"
 }
+{
+"classname" "info_decal"
+"origin" "64 64 0"
+}
+{
+"classname" "info_decal"
+"origin" "128 160 0"
+}
+{
+"classname" "info_decal"
+"origin" "576 704 0"
+}
+{
+"classname" "info_decal_free"
+"origin" "576 640 0"
+}

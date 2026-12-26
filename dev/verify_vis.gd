@@ -8,6 +8,8 @@ extends SceneTree
 ##   3. From room A every mesh of room A shows and every mesh of room B's far side hides; and
 ##      the other way round.
 ##   4. Outside the map every mesh shows.
+##   5. Each room's decals hide from the other room, a decal outside the group never does, and
+##      KajmakVis.most_decals counts all four from the corridor's corner.
 ## Skipped (passes) when ericw-tools isn't found (Project Settings > kajmak/ericw_tools_path,
 ## or the KAJMAK_ERICW environment variable).
 ##
@@ -60,6 +62,8 @@ func _init() -> void:
 	all_ok = all_ok and outside_ok
 	print("outside: %d of %d cells show -> %s" % [outside.count(1), vis.cell_count, "PASS" if outside_ok else "FAIL"])
 
+	all_ok = _decals(vis) and all_ok
+
 	map.free()
 	print("RESULT: %s" % ("PASS" if all_ok else "FAIL"))
 	print("====================\n")
@@ -89,6 +93,22 @@ func _from(vis: KajmakVis, eye: Vector3, own: AABB, other: AABB, label: String) 
 	return ok
 
 
+# The map's info_decal entities (dev/decal_entity.gd): two in room A, one in room B's far side, one
+# there outside the group. The corridor's corner sees into both rooms: all four can be in view.
+func _decals(vis: KajmakVis) -> bool:
+	var a := vis.visible_cells(vis.leaf_at(ROOM_A))
+	var b := vis.visible_cells(vis.leaf_at(ROOM_B))
+	var from_a := 0
+	var from_b := 0
+	for cell in vis.decal_cells:
+		from_a += a[cell]
+		from_b += b[cell]
+	var ok := vis.decals.size() == 3 and from_a == 2 and from_b == 1 and vis.most_decals == 4
+	print("decals: %d hidden by vis, %d seen from room A, %d from room B, at most %d at %s -> %s" % [
+		vis.decals.size(), from_a, from_b, vis.most_decals, vis.most_decals_at, "PASS" if ok else "FAIL"])
+	return ok
+
+
 func _build(with_vis: bool) -> KajmakMap:
 	var map := KajmakMap.new()
 	map.local_map_file = MAP
@@ -109,6 +129,14 @@ func _settings() -> FuncGodotMapSettings:
 	start.classname = "info_player_start"
 	var definitions: Array[Resource] = fgd.entity_definitions.duplicate()
 	definitions.append(start)
+	for classname in ["info_decal", "info_decal_free"]:
+		var decal := FuncGodotFGDPointClass.new()
+		decal.classname = classname
+		decal.node_class = "Node3D"
+		decal.script_class = load("res://dev/decal_entity.gd")
+		if classname == "info_decal":
+			decal.node_groups = [KajmakVis.DECAL_GROUP]
+		definitions.append(decal)
 	fgd.entity_definitions = definitions
 	settings.entity_fgd = fgd
 	return settings

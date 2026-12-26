@@ -165,7 +165,6 @@ func generate_post_cull(build_flags: int) -> Error:
 			if entity.mesh and String(entity.properties.get("classname", "")) in static_classes \
 					and not entity.is_smooth_shaded(map_settings.entity_smoothing_property):
 				vis.split(entity_index, entity.mesh, FuncGodotUtil.id_to_opengl(entity.origin))
-		vis.finish()
 
 	if build_flags & FuncGodotMap.BuildFlags.UNWRAP_UV2:
 		declare_step.emit("Unwrapping UV2s")

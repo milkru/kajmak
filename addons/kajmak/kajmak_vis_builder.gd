@@ -10,12 +10,17 @@ class_name KajmakVisBuilder extends RefCounted
 ## the leaves each triangle borders: a cell is visible from a leaf whose PVS holds any of them.
 ## A triangle that borders no leaf faces solid or the void: no leaf inside the map sees it.
 ## [method attach] puts the cell meshes in the scene in place of the whole ones, with a
-## [KajmakVis] node that shows and hides them while the game runs.
+## [KajmakVis] node that shows and hides them while the game runs. Decals of entities in the group
+## [constant KajmakVis.DECAL_GROUP] get cells too, by the leaves their boxes reach.
 
 ## The folder of ericw-tools' programs (qbsp, vis), as a project setting.
 const SETTING_PATH := "kajmak/ericw_tools_path"
 ## The same, from an environment variable: it wins when it names a folder with the programs.
 const ENV_PATH := "KAJMAK_ERICW"
+## Godot's setting for how many decals (and lights of each kind) Forward+ draws in a view.
+const DECAL_LIMIT := "rendering/limits/cluster_builder/max_clustered_elements"
+## How many the Mobile renderer draws, whatever the setting (RenderForwardMobile::get_max_elements).
+const MOBILE_DECAL_LIMIT := 256
 ## Where the compile writes its files.
 const _WORK_DIR := "res://.godot/kajmak"
 
@@ -39,6 +44,7 @@ var _map_path: String
 var _planes := PackedFloat32Array()   # per node: normal x, y, z, distance (map units)
 var _children := PackedInt32Array()   # per node: front, back; -1 - leaf for a leaf
 var _leaf_solid := PackedByteArray()
+var _leaf_middle := PackedVector3Array()  # per leaf, the middle of its bounds (map units)
 var _leaf_pvs: Array[PackedByteArray] = []  # per leaf, bit i = leaf i + 1; empty = sees all
 var _cells: Dictionary = {}           # Vector3i -> cell index
 var _cell_leaves: Array[Dictionary] = []  # per cell: the leaves its triangles border
@@ -156,10 +162,15 @@ func _read_bsp(bsp: PackedByteArray) -> bool:
 	var row := (visleafs + 7) / 8
 	_leaf_solid.resize(leaf_count)
 	_leaf_pvs.resize(leaf_count)
+	_leaf_middle.resize(leaf_count)
 	for l in leaf_count:
 		var at := leafs.x + l * 44
 		var contents := bsp.decode_s32(at)
 		var visofs := bsp.decode_s32(at + 4)
+		var middle := Vector3.ZERO  # of its bounds: the least x, y, z, then the greatest
+		for k in 3:
+			middle[k] = (bsp.decode_float(at + 8 + k * 4) + bsp.decode_float(at + 20 + k * 4)) / 2.0
+		_leaf_middle[l] = middle
 		_leaf_solid[l] = 1 if contents == _CONTENTS_SOLID else 0
 		# Solid and sky leaves are outside the map: they keep no PVS, so every cell shows.
 		if l > 0 and contents != _CONTENTS_SOLID and contents != _CONTENTS_SKY and visofs >= 0 and not vis.is_empty():
@@ -221,7 +232,7 @@ func split(entity_index: int, mesh: ArrayMesh, offset: Vector3) -> void:
 			var cell := _cell(face_bounds[faces[t / 3]].get_center())
 			var out := _map_units(normals[indices[t]]).normalized() * _OFFSET
 			var leaves: Dictionary = {}
-			_polygon_leaves(PackedVector3Array([a + out, b + out, c + out]), 0, leaves)
+			_touched_leaves(PackedVector3Array([a + out, b + out, c + out]), 0, leaves)
 			_cell_leaves[cell].merge(leaves)
 			if not by_cell.has(cell):
 				by_cell[cell] = PackedInt32Array()
@@ -307,8 +318,10 @@ static func _pick(arrays: Array, triangles: PackedInt32Array) -> Array:
 	return out
 
 
-# The non-solid leaves a convex polygon (map units) touches, pushed down the tree from node.
-func _polygon_leaves(poly: PackedVector3Array, node: int, out: Dictionary) -> void:
+# The non-solid leaves a convex polygon, or a box by its corners, touches (map units), pushed down
+# the tree from node. A polygon is cut at the planes it crosses. A box is not (cut false), so it may
+# count a leaf just past its edge: that hides less, never more.
+func _touched_leaves(poly: PackedVector3Array, node: int, out: Dictionary, cut := true) -> void:
 	while node >= 0:
 		var i := node * 4
 		var normal := Vector3(_planes[i], _planes[i + 1], _planes[i + 2])
@@ -320,8 +333,9 @@ func _polygon_leaves(poly: PackedVector3Array, node: int, out: Dictionary) -> vo
 			front = front or d > _EPSILON
 			back = back or d < -_EPSILON
 		if front and back:
-			_polygon_leaves(_clip(poly, normal, dist), _children[node * 2], out)
-			poly = _clip(poly, -normal, -dist)
+			_touched_leaves(_clip(poly, normal, dist) if cut else poly, _children[node * 2], out, cut)
+			if cut:
+				poly = _clip(poly, -normal, -dist)
 			node = _children[node * 2 + 1]
 		else:
 			node = _children[node * 2 + (1 if back else 0)]
@@ -346,8 +360,8 @@ static func _clip(poly: PackedVector3Array, normal: Vector3, dist: float) -> Pac
 
 
 ## Per leaf, the cells it sees: a cell is seen when the leaf's PVS holds a leaf the cell's
-## triangles border. Call after every [method split].
-func finish() -> void:
+## triangles border. [method attach] calls it, after every [method split] and the decals.
+func _finish() -> void:
 	var leaf_count := _leaf_solid.size()
 	var leaf_to_cells: Array[PackedInt32Array] = []
 	leaf_to_cells.resize(leaf_count)
@@ -383,6 +397,70 @@ func finish() -> void:
 	_leaf_cells_start[leaf_count] = _leaf_cells.size()
 
 
+# Give vis the Decals under map whose entity is in the group KajmakVis.DECAL_GROUP, with a new cell
+# for each set of leaves they reach. Returns how many others there are, which always show. Call
+# before _finish.
+func _add_decals(map: Node, vis: KajmakVis) -> int:
+	var always := 0
+	var paths: Array[NodePath] = []
+	var cells := PackedInt32Array()
+	var by_leaves: Dictionary = {}  # sorted leaves -> cell
+	for decal: Decal in map.find_children("*", "Decal", true, false):
+		# To the map's space by hand: a headless build's map is not in the tree.
+		var xf := Transform3D.IDENTITY
+		var hides := false
+		var node: Node = decal
+		while node != map:
+			if node is Node3D:
+				xf = node.transform * xf
+			hides = hides or node.is_in_group(KajmakVis.DECAL_GROUP)
+			node = node.get_parent()
+		if not hides:
+			always += 1
+			continue
+		var box := decal.get_aabb()
+		var corners := PackedVector3Array()
+		for k in 8:
+			corners.append(_map_units(xf * box.get_endpoint(k)))
+		var leaves: Dictionary = {}
+		_touched_leaves(corners, 0, leaves, false)
+		var key := leaves.keys()
+		key.sort()
+		if not by_leaves.has(key):
+			by_leaves[key] = _cell_leaves.size()
+			_cell_leaves.append(leaves)
+		paths.append(vis.get_path_to(decal))
+		cells.append(by_leaves[key])
+	vis.decals = paths
+	vis.decal_cells = cells
+	return always
+
+
+# Find the leaf that shows the most decals (vis.most_decals), and warn when Godot can't draw them.
+# always: how many decals show from everywhere.
+func _count_decals(vis: KajmakVis, always: int) -> void:
+	var per_cell := PackedInt32Array()
+	per_cell.resize(_cell_leaves.size())
+	for cell in vis.decal_cells:
+		per_cell[cell] += 1
+	vis.most_decals = always
+	for leaf in _leaf_pvs.size():
+		if _leaf_pvs[leaf].is_empty():
+			continue
+		var count := always
+		for k in range(_leaf_cells_start[leaf], _leaf_cells_start[leaf + 1]):
+			count += per_cell[_leaf_cells[k]]
+		if count > vis.most_decals:
+			vis.most_decals = count
+			vis.most_decals_at = _leaf_middle[leaf]
+	var mobile: bool = ProjectSettings.get_setting("rendering/renderer/rendering_method", "") == "mobile"
+	var limit := MOBILE_DECAL_LIMIT if mobile else int(ProjectSettings.get_setting(DECAL_LIMIT, 512))
+	if vis.most_decals > limit:
+		push_warning("kajmak: up to %d decals can be in view near %s (map units); Godot draws %d and drops the rest (%s)"
+			% [vis.most_decals, vis.most_decals_at.round(), limit,
+			"the Mobile renderer's fixed limit" if mobile else "Project Settings > " + DECAL_LIMIT])
+
+
 ## Put the cell meshes in the scene in place of each split entity's whole mesh, and add the
 ## [KajmakVis] node to [param map]. [param entities] are the build's entity data.
 func attach(map: Node, entities: Array) -> void:
@@ -390,12 +468,15 @@ func attach(map: Node, entities: Array) -> void:
 	vis.name = "KajmakVis"
 	map.add_child(vis)
 	vis.owner = map.owner if map.owner != null else map
+	var always := _add_decals(map, vis)
+	_finish()
 	vis.inverse_scale = inverse_scale
 	vis.planes = _planes
 	vis.children = _children
 	vis.leaf_cells_start = _leaf_cells_start
 	vis.leaf_cells = _leaf_cells
 	vis.cell_count = _cell_leaves.size()
+	_count_decals(vis, always)
 	var meshes: Array[NodePath] = []
 	var mesh_cells := PackedInt32Array()
 	for entity_index in split_meshes:
